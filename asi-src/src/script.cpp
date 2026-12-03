@@ -8,7 +8,7 @@ namespace
     constexpr int32_t SKEL_HEAD = 0x796E;
     constexpr int32_t SKEL_NECK = 0x9995;
     constexpr int32_t INPUT_NEXT_CAMERA = 0;
-    constexpr uint32_t WEAPON_UNARMED = 0xA2719263;
+    constexpr uint32_t WEAPON_PUMPSHOTGUN = 0x1D073A89;
 
     // Verified GTA V native hashes (ScriptHookV)
     constexpr UINT64 HASH_PLAYER_PED_ID = 0xD80958FC74E988A6;
@@ -47,9 +47,9 @@ namespace
     struct Config
     {
         float fov = 94.0f;
-        float offsetX = 0.19f;
-        float offsetY = 0.15f;
-        float offsetZ = 0.0f;
+        float offsetX = 0.0f;
+        float offsetY = 0.14f;
+        float offsetZ = 0.15f;
         float pitchTilt = -8.0f;
         float nearClip = 0.02f;
         float shakeIntensity = 0.22f;
@@ -83,9 +83,9 @@ namespace
         GetFullPathNameA("GoProHelmetCam.ini", MAX_PATH, iniPath, nullptr);
 
         g_cfg.fov = ReadIniFloat(iniPath, "GoPro", "FOV", 94.0f);
-        g_cfg.offsetX = ReadIniFloat(iniPath, "GoPro", "OffsetX", 0.19f);
-        g_cfg.offsetY = ReadIniFloat(iniPath, "GoPro", "OffsetY", 0.15f);
-        g_cfg.offsetZ = ReadIniFloat(iniPath, "GoPro", "OffsetZ", 0.0f);
+        g_cfg.offsetX = ReadIniFloat(iniPath, "GoPro", "OffsetX", 0.0f);
+        g_cfg.offsetY = ReadIniFloat(iniPath, "GoPro", "OffsetY", 0.14f);
+        g_cfg.offsetZ = ReadIniFloat(iniPath, "GoPro", "OffsetZ", 0.15f);
         g_cfg.pitchTilt = ReadIniFloat(iniPath, "GoPro", "PitchTilt", -8.0f);
         g_cfg.nearClip = ReadIniFloat(iniPath, "GoPro", "NearClip", 0.02f);
         g_cfg.shakeIntensity = ReadIniFloat(iniPath, "GoPro", "ShakeIntensity", 0.22f);
@@ -102,10 +102,10 @@ namespace
     {
         if (!shv::Invoke<BOOL>(HASH_DOES_CAM_EXIST, g_cam)) return;
 
-        int boneIndex = shv::Invoke<int>(HASH_GET_PED_BONE_INDEX, player, SKEL_HEAD);
+        // ATTACH_CAM_TO_PED_BONE takes boneId (SKEL_HEAD = 0x796E), not boneIndex
         shv::Invoke<void>(
             HASH_ATTACH_CAM_TO_PED_BONE,
-            g_cam, player, boneIndex,
+            g_cam, player, SKEL_HEAD,
             g_cfg.offsetX, g_cfg.offsetY, g_cfg.offsetZ,
             TRUE
         );
@@ -212,9 +212,9 @@ namespace
                     FALSE, FALSE, FALSE
                 );
 
-                if (g_cfg.explodeHeadshots && isDead && (targetBone == SKEL_HEAD || targetBone == SKEL_NECK))
+                if (g_cfg.explodeHeadshots && (isDead || weaponHit) && (targetBone == SKEL_HEAD || targetBone == SKEL_NECK))
                 {
-                    shv::Invoke<void>(HASH_EXPLODE_PED_HEAD, p, WEAPON_UNARMED);
+                    shv::Invoke<void>(HASH_EXPLODE_PED_HEAD, p, WEAPON_PUMPSHOTGUN);
                 }
             }
         }
