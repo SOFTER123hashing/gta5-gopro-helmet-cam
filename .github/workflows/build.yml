@@ -1,0 +1,33 @@
+name: Build GoProHelmetCam ASI
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure CMake (x64)
+        run: cmake -S asi-src -B build -A x64
+
+      - name: Build Release ASI
+        run: cmake --build build --config Release
+
+      - name: Package ZIP
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Copy-Item "build/Release/GoProHelmetCam.asi" "dist/GoProHelmetCam.asi"
+          Copy-Item "asi-src/GoProHelmetCam.ini" "dist/GoProHelmetCam.ini"
+          Copy-Item "README.md" "dist/README.md"
+          Compress-Archive -Path "dist/*" -DestinationPath "GoProHelmetCam.zip" -Force
+
+      - name: Upload Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: GoProHelmetCam-asi
+          path: GoProHelmetCam.zip
