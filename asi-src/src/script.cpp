@@ -9,6 +9,7 @@ namespace
     constexpr int32_t SKEL_NECK = 0x9995;
     constexpr int32_t INPUT_NEXT_CAMERA = 0;
     constexpr uint32_t WEAPON_PUMPSHOTGUN = 0x1D073A89;
+    constexpr uint32_t PROP_SPYCAM = 0xF3DF35F9;
 
     // Verified GTA V native hashes (ScriptHookV)
     constexpr UINT64 HASH_PLAYER_PED_ID = 0xD80958FC74E988A6;
@@ -43,6 +44,15 @@ namespace
     constexpr UINT64 HASH_SET_CAM_ROT = 0x85973643155D0B07;
     constexpr UINT64 HASH_START_PARTICLE_FX_NON_LOOPED_ON_PED_BONE = 0x0E7E72961BA18619;
     constexpr UINT64 HASH_ANIMPOSTFX_PLAY = 0x2206BF9A37B7F724;
+    constexpr UINT64 HASH_REQUEST_MODEL = 0x963D27A58DF860AC;
+    constexpr UINT64 HASH_HAS_MODEL_LOADED = 0x98A4EB5D89A0C952;
+    constexpr UINT64 HASH_SET_MODEL_AS_NO_LONGER_NEEDED = 0xE532F5D78798DAAB;
+    constexpr UINT64 HASH_CREATE_OBJECT = 0x509D5878EB39E842;
+    constexpr UINT64 HASH_DELETE_OBJECT = 0x539E0AE3E6634B9F;
+    constexpr UINT64 HASH_ATTACH_ENTITY_TO_ENTITY = 0x6B9BBD38AB0796DF;
+    constexpr UINT64 HASH_SET_ENTITY_COLLISION = 0x1A9205C1B9EE827F;
+    constexpr UINT64 HASH_GIVE_PED_HELMET = 0x54C7C4A94367717E;
+    constexpr UINT64 HASH_REMOVE_PED_HELMET = 0xA7B2458D0AD6DED8;
 
     struct Config
     {
@@ -55,6 +65,12 @@ namespace
         float shakeIntensity = 0.22f;
         int toggleKey = VK_F9;
 
+        bool autoHelmet = true;
+        bool attachGoProProp = true;
+        float propOffsetX = 0.19f;
+        float propOffsetY = 0.11f;
+        float propOffsetZ = 0.0f;
+
         bool goreEnabled = true;
         bool explodeHeadshots = true;
         float bloodBurstScale = 2.2f;
@@ -64,6 +80,7 @@ namespace
 
     Config g_cfg;
     Cam g_cam = 0;
+    int32_t g_prop = 0;
     bool g_active = false;
     bool g_toggleRequested = false;
     bool g_wasInVehicle = false;
@@ -91,11 +108,56 @@ namespace
         g_cfg.shakeIntensity = ReadIniFloat(iniPath, "GoPro", "ShakeIntensity", 0.22f);
         g_cfg.toggleKey = GetPrivateProfileIntA("GoPro", "ToggleKey", VK_F9, iniPath);
 
+        g_cfg.autoHelmet = GetPrivateProfileIntA("HelmetAndMount", "AutoHelmet", 1, iniPath) != 0;
+        g_cfg.attachGoProProp = GetPrivateProfileIntA("HelmetAndMount", "AttachGoProProp", 1, iniPath) != 0;
+        g_cfg.propOffsetX = ReadIniFloat(iniPath, "HelmetAndMount", "PropOffsetX", 0.19f);
+        g_cfg.propOffsetY = ReadIniFloat(iniPath, "HelmetAndMount", "PropOffsetY", 0.11f);
+        g_cfg.propOffsetZ = ReadIniFloat(iniPath, "HelmetAndMount", "PropOffsetZ", 0.0f);
+
         g_cfg.goreEnabled = GetPrivateProfileIntA("Gore", "Enabled", 1, iniPath) != 0;
         g_cfg.explodeHeadshots = GetPrivateProfileIntA("Gore", "ExplodeHeadshots", 1, iniPath) != 0;
         g_cfg.bloodBurstScale = ReadIniFloat(iniPath, "Gore", "BloodBurstScale", 2.2f);
         g_cfg.crashFx = GetPrivateProfileIntA("Gore", "CrashFX", 1, iniPath) != 0;
         g_cfg.crashMinSpeed = ReadIniFloat(iniPath, "Gore", "CrashMinSpeed", 12.0f);
+    }
+
+    void DestroyGoProProp()
+    {
+        if (g_prop != 0 && shv::Invoke<BOOL>(HASH_DOES_ENTITY_EXIST, g_prop))
+        {
+            shv::Invoke<void>(HASH_DELETE_OBJECT, &g_prop);
+        }
+        g_prop = 0;
+    }
+
+    void SpawnAndAttachGoProProp(Ped player)
+    {
+        DestroyGoProProp();
+        if (!g_cfg.attachGoProProp) return;
+
+        shv::Invoke<void>(HASH_REQUEST_MODEL, PROP_SPYCAM);
+        for (int i = 0; i < 50 && !shv::Invoke<BOOL>(HASH_HAS_MODEL_LOADED, PROP_SPYCAM); ++i)
+        {
+            shv::scriptWait(0);
+        }
+        if (!shv::Invoke<BOOL>(HASH_HAS_MODEL_LOADED, PROP_SPYCAM)) return;
+
+        SHVVector3 pos = shv::Invoke<SHVVector3>(HASH_GET_GAMEPLAY_CAM_COORD);
+        g_prop = shv::Invoke<int32_t>(HASH_CREATE_OBJECT, PROP_SPYCAM, pos.x, pos.y, pos.z, TRUE, TRUE, FALSE);
+        shv::Invoke<void>(HASH_SET_MODEL_AS_NO_LONGER_NEEDED, PROP_SPYCAM);
+
+        if (g_prop != 0 && shv::Invoke<BOOL>(HASH_DOES_ENTITY_EXIST, g_prop))
+        {
+            shv::Invoke<void>(HASH_SET_ENTITY_COLLISION, g_prop, FALSE, FALSE);
+            int boneIndex = shv::Invoke<int>(HASH_GET_PED_BONE_INDEX, player, SKEL_HEAD);
+            shv::Invoke<void>(
+                HASH_ATTACH_ENTITY_TO_ENTITY,
+                g_prop, player, boneIndex,
+                g_cfg.propOffsetX, g_cfg.propOffsetY, g_cfg.propOffsetZ,
+                0.0f, 90.0f, 0.0f,
+                FALSE, FALSE, FALSE, TRUE, 2, TRUE
+            );
+        }
     }
 
     void AttachCameraToHelmet(Ped player)
@@ -130,6 +192,11 @@ namespace
                 );
             }
 
+            if (g_cfg.autoHelmet)
+            {
+                shv::Invoke<void>(HASH_GIVE_PED_HELMET, player, TRUE, 4096, -1);
+            }
+            SpawnAndAttachGoProProp(player);
             AttachCameraToHelmet(player);
             shv::Invoke<void>(HASH_SET_CAM_FOV, g_cam, g_cfg.fov);
             shv::Invoke<void>(HASH_SET_CAM_NEAR_CLIP, g_cam, g_cfg.nearClip);
@@ -140,6 +207,11 @@ namespace
         }
         else
         {
+            DestroyGoProProp();
+            if (g_cfg.autoHelmet && shv::Invoke<BOOL>(HASH_DOES_ENTITY_EXIST, player))
+            {
+                shv::Invoke<void>(HASH_REMOVE_PED_HELMET, player, TRUE);
+            }
             shv::Invoke<void>(HASH_RENDER_SCRIPT_CAMS, FALSE, FALSE, 0, TRUE, FALSE, 0);
             if (shv::Invoke<BOOL>(HASH_DOES_CAM_EXIST, g_cam))
             {
