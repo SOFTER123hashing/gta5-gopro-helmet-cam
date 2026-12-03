@@ -1,6 +1,7 @@
 #include "script.h"
 #include "shv_bridge.h"
 #include <cstdlib>
+#include <unordered_set>
 
 namespace
 {
@@ -11,44 +12,62 @@ namespace
     constexpr UINT64 HASH_PLAYER_PED_ID = 0xD80958FC74E988A6;
     constexpr UINT64 HASH_DOES_ENTITY_EXIST = 0x7239B21A38F536BA;
     constexpr UINT64 HASH_IS_ENTITY_DEAD = 0x5F9532F3B5CC2551;
+    constexpr UINT64 HASH_HAS_ENTITY_COLLIDED_WITH_ANYTHING = 0x8BAD02F0368D9E14;
+    constexpr UINT64 HASH_GET_ENTITY_SPEED = 0xD5037BA82E12416F;
     constexpr UINT64 HASH_IS_CONTROL_JUST_PRESSED = 0x580417101DDB492F;
     constexpr UINT64 HASH_IS_PED_IN_ANY_VEHICLE = 0x997ABD671D25CA0B;
-    constexpr UINT64 HASH_GET_PED_BONE_COORDS = 0x17C07FC640E86B4E;
+    constexpr UINT64 HASH_GET_VEHICLE_PED_IS_IN = 0x9A9112A0FE9A4713;
+    constexpr UINT64 HASH_GET_PED_BONE_INDEX = 0x3F428D08BE5AAE31;
+    constexpr UINT64 HASH_HAS_PED_BEEN_DAMAGED_BY_WEAPON = 0x2D343D2219CD027A;
+    constexpr UINT64 HASH_APPLY_PED_DAMAGE_PACK = 0x46DF918788CB093F;
     constexpr UINT64 HASH_GET_FOLLOW_PED_CAM_VIEW_MODE = 0x8D4D46230B2C353A;
     constexpr UINT64 HASH_GET_FOLLOW_VEHICLE_CAM_VIEW_MODE = 0xA4FF579AC0E3AAAE;
     constexpr UINT64 HASH_DOES_CAM_EXIST = 0xA7A932170592B50E;
     constexpr UINT64 HASH_GET_GAMEPLAY_CAM_COORD = 0x14D6F5678D8F1B37;
     constexpr UINT64 HASH_GET_GAMEPLAY_CAM_ROT = 0x837765A25378F0BB;
     constexpr UINT64 HASH_CREATE_CAM_WITH_PARAMS = 0xB51194800B257161;
+    constexpr UINT64 HASH_ATTACH_CAM_TO_PED_BONE = 0x61A3DBA14AB7F411;
     constexpr UINT64 HASH_SET_CAM_FOV = 0xB13C14F66A00D047;
+    constexpr UINT64 HASH_SET_CAM_NEAR_CLIP = 0xC7848EFCCC545182;
+    constexpr UINT64 HASH_SET_CAM_AFFECTS_AIMING = 0x8C1DC7770C51DC8D;
     constexpr UINT64 HASH_SHAKE_CAM = 0x6A25241C340D3822;
     constexpr UINT64 HASH_SET_CAM_ACTIVE = 0x026FB97D0A425F84;
     constexpr UINT64 HASH_RENDER_SCRIPT_CAMS = 0x07E5B515DB0636FC;
     constexpr UINT64 HASH_STOP_CAM_SHAKING = 0xBDECF64367884AC3;
     constexpr UINT64 HASH_DESTROY_CAM = 0x865908C81A2C22E9;
-    constexpr UINT64 HASH_SET_CAM_COORD = 0x4D41783FB745E42E;
     constexpr UINT64 HASH_SET_CAM_ROT = 0x85973643155D0B07;
+    constexpr UINT64 HASH_START_PARTICLE_FX_NON_LOOPED_ON_PED_BONE = 0x0E7E72961BA18619;
+    constexpr UINT64 HASH_ANIMPOSTFX_PLAY = 0x2206BF9A37B7F724;
 
     struct Config
     {
-        float fov = 92.0f;
-        float offsetX = 0.0f;
-        float offsetY = 0.14f;
-        float offsetZ = 0.11f;
-        float pitchTilt = -6.0f;
-        float shakeIntensity = 0.25f;
+        float fov = 94.0f;
+        float offsetX = 0.19f;
+        float offsetY = 0.15f;
+        float offsetZ = 0.0f;
+        float pitchTilt = -8.0f;
+        float nearClip = 0.02f;
+        float shakeIntensity = 0.22f;
         int toggleKey = VK_F9;
+
+        bool goreEnabled = true;
+        float bloodBurstScale = 1.8f;
+        bool crashFx = true;
+        float crashMinSpeed = 12.0f;
     };
 
     Config g_cfg;
     Cam g_cam = 0;
     bool g_active = false;
     bool g_toggleRequested = false;
+    bool g_wasInVehicle = false;
+    DWORD g_crashCooldownUntil = 0;
+    std::unordered_set<Ped> g_goredPeds;
 
-    float ReadIniFloat(const char* path, const char* key, float defaultVal)
+    float ReadIniFloat(const char* path, const char* section, const char* key, float defaultVal)
     {
         char buf[64]{};
-        GetPrivateProfileStringA("GoPro", key, "", buf, sizeof(buf), path);
+        GetPrivateProfileStringA(section, key, "", buf, sizeof(buf), path);
         return (buf[0] != '\0') ? static_cast<float>(std::atof(buf)) : defaultVal;
     }
 
@@ -56,16 +75,36 @@ namespace
     {
         char iniPath[MAX_PATH]{};
         GetFullPathNameA("GoProHelmetCam.ini", MAX_PATH, iniPath, nullptr);
-        g_cfg.fov = ReadIniFloat(iniPath, "FOV", 92.0f);
-        g_cfg.offsetX = ReadIniFloat(iniPath, "OffsetX", 0.0f);
-        g_cfg.offsetY = ReadIniFloat(iniPath, "OffsetY", 0.14f);
-        g_cfg.offsetZ = ReadIniFloat(iniPath, "OffsetZ", 0.11f);
-        g_cfg.pitchTilt = ReadIniFloat(iniPath, "PitchTilt", -6.0f);
-        g_cfg.shakeIntensity = ReadIniFloat(iniPath, "ShakeIntensity", 0.25f);
+
+        g_cfg.fov = ReadIniFloat(iniPath, "GoPro", "FOV", 94.0f);
+        g_cfg.offsetX = ReadIniFloat(iniPath, "GoPro", "OffsetX", 0.19f);
+        g_cfg.offsetY = ReadIniFloat(iniPath, "GoPro", "OffsetY", 0.15f);
+        g_cfg.offsetZ = ReadIniFloat(iniPath, "GoPro", "OffsetZ", 0.0f);
+        g_cfg.pitchTilt = ReadIniFloat(iniPath, "GoPro", "PitchTilt", -8.0f);
+        g_cfg.nearClip = ReadIniFloat(iniPath, "GoPro", "NearClip", 0.02f);
+        g_cfg.shakeIntensity = ReadIniFloat(iniPath, "GoPro", "ShakeIntensity", 0.22f);
         g_cfg.toggleKey = GetPrivateProfileIntA("GoPro", "ToggleKey", VK_F9, iniPath);
+
+        g_cfg.goreEnabled = GetPrivateProfileIntA("Gore", "Enabled", 1, iniPath) != 0;
+        g_cfg.bloodBurstScale = ReadIniFloat(iniPath, "Gore", "BloodBurstScale", 1.8f);
+        g_cfg.crashFx = GetPrivateProfileIntA("Gore", "CrashFX", 1, iniPath) != 0;
+        g_cfg.crashMinSpeed = ReadIniFloat(iniPath, "Gore", "CrashMinSpeed", 12.0f);
     }
 
-    void SetGoProActive(bool enable)
+    void AttachCameraToHelmet(Ped player)
+    {
+        if (!shv::Invoke<BOOL>(HASH_DOES_CAM_EXIST, g_cam)) return;
+
+        int boneIndex = shv::Invoke<int>(HASH_GET_PED_BONE_INDEX, player, SKEL_HEAD);
+        shv::Invoke<void>(
+            HASH_ATTACH_CAM_TO_PED_BONE,
+            g_cam, player, boneIndex,
+            g_cfg.offsetX, g_cfg.offsetY, g_cfg.offsetZ,
+            TRUE
+        );
+    }
+
+    void SetGoProActive(bool enable, Ped player)
     {
         g_active = enable;
 
@@ -83,7 +122,11 @@ namespace
                     g_cfg.fov, TRUE, 2
                 );
             }
+
+            AttachCameraToHelmet(player);
             shv::Invoke<void>(HASH_SET_CAM_FOV, g_cam, g_cfg.fov);
+            shv::Invoke<void>(HASH_SET_CAM_NEAR_CLIP, g_cam, g_cfg.nearClip);
+            shv::Invoke<void>(HASH_SET_CAM_AFFECTS_AIMING, g_cam, FALSE);
             shv::Invoke<void>(HASH_SHAKE_CAM, g_cam, "HAND_SHAKE", g_cfg.shakeIntensity);
             shv::Invoke<void>(HASH_SET_CAM_ACTIVE, g_cam, TRUE);
             shv::Invoke<void>(HASH_RENDER_SCRIPT_CAMS, TRUE, FALSE, 0, TRUE, FALSE, 0);
@@ -101,23 +144,81 @@ namespace
         }
     }
 
-    void UpdateGoPro(Ped player)
+    void UpdateGoPro(Ped player, bool inVehicle)
     {
         if (!shv::Invoke<BOOL>(HASH_DOES_CAM_EXIST, g_cam))
         {
-            SetGoProActive(false);
+            SetGoProActive(false, player);
             return;
         }
 
-        SHVVector3 headPos = shv::Invoke<SHVVector3>(
-            HASH_GET_PED_BONE_COORDS,
-            player, SKEL_HEAD,
-            g_cfg.offsetX, g_cfg.offsetY, g_cfg.offsetZ
-        );
-        SHVVector3 lookRot = shv::Invoke<SHVVector3>(HASH_GET_GAMEPLAY_CAM_ROT, 2);
+        if (inVehicle != g_wasInVehicle)
+        {
+            AttachCameraToHelmet(player);
+        }
 
-        shv::Invoke<void>(HASH_SET_CAM_COORD, g_cam, headPos.x, headPos.y, headPos.z);
+        SHVVector3 lookRot = shv::Invoke<SHVVector3>(HASH_GET_GAMEPLAY_CAM_ROT, 2);
         shv::Invoke<void>(HASH_SET_CAM_ROT, g_cam, lookRot.x + g_cfg.pitchTilt, lookRot.y, lookRot.z, 2);
+    }
+
+    void ProcessGore(Ped player, bool inVehicle)
+    {
+        if (!g_cfg.goreEnabled) return;
+
+        if (g_goredPeds.size() > 256)
+        {
+            g_goredPeds.clear();
+        }
+
+        // 1. Enhance blood & wound decals on damaged/killed nearby peds
+        int peds[128]{};
+        int count = shv::worldGetAllPeds(peds, 128);
+        for (int i = 0; i < count; ++i)
+        {
+            Ped p = peds[i];
+            if (p == player || !shv::Invoke<BOOL>(HASH_DOES_ENTITY_EXIST, p)) continue;
+
+            bool isDead = shv::Invoke<BOOL>(HASH_IS_ENTITY_DEAD, p, FALSE) != FALSE;
+            bool weaponHit = shv::Invoke<BOOL>(HASH_HAS_PED_BEEN_DAMAGED_BY_WEAPON, p, 0, 2) != FALSE;
+
+            if ((isDead || weaponHit) && g_goredPeds.find(p) == g_goredPeds.end())
+            {
+                g_goredPeds.insert(p);
+                shv::Invoke<void>(HASH_APPLY_PED_DAMAGE_PACK, p, "BigHitByVehicle", 100.0f, 1.0f);
+                shv::Invoke<void>(HASH_APPLY_PED_DAMAGE_PACK, p, "SCR_Torture", 100.0f, 1.0f);
+                shv::Invoke<BOOL>(
+                    HASH_START_PARTICLE_FX_NON_LOOPED_ON_PED_BONE,
+                    "blood_stab", p,
+                    0.0f, 0.0f, 0.0f,
+                    0.0f, 0.0f, 0.0f,
+                    SKEL_HEAD,
+                    g_cfg.bloodBurstScale,
+                    FALSE, FALSE, FALSE
+                );
+            }
+        }
+
+        // 2. High-speed crash gore & impact feedback on GoPro
+        if (g_cfg.crashFx && inVehicle)
+        {
+            int32_t veh = shv::Invoke<int32_t>(HASH_GET_VEHICLE_PED_IS_IN, player, FALSE);
+            if (veh != 0 && shv::Invoke<BOOL>(HASH_DOES_ENTITY_EXIST, veh))
+            {
+                DWORD now = GetTickCount();
+                if (now >= g_crashCooldownUntil &&
+                    shv::Invoke<BOOL>(HASH_HAS_ENTITY_COLLIDED_WITH_ANYTHING, veh) &&
+                    shv::Invoke<float>(HASH_GET_ENTITY_SPEED, veh) >= g_cfg.crashMinSpeed)
+                {
+                    g_crashCooldownUntil = now + 1500;
+                    shv::Invoke<void>(HASH_APPLY_PED_DAMAGE_PACK, player, "BigHitByVehicle", 40.0f, 0.8f);
+                    shv::Invoke<void>(HASH_ANIMPOSTFX_PLAY, "Rampage", 700, FALSE);
+                    if (g_active && shv::Invoke<BOOL>(HASH_DOES_CAM_EXIST, g_cam))
+                    {
+                        shv::Invoke<void>(HASH_SHAKE_CAM, g_cam, "SMALL_EXPLOSION_SHAKE", 0.45f);
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -138,38 +239,42 @@ void ScriptMain()
         Ped player = shv::Invoke<Ped>(HASH_PLAYER_PED_ID);
         if (!shv::Invoke<BOOL>(HASH_DOES_ENTITY_EXIST, player) || shv::Invoke<BOOL>(HASH_IS_ENTITY_DEAD, player, FALSE))
         {
-            if (g_active) SetGoProActive(false);
+            if (g_active) SetGoProActive(false, player);
             shv::scriptWait(0);
             continue;
         }
 
+        bool inVehicle = shv::Invoke<BOOL>(HASH_IS_PED_IN_ANY_VEHICLE, player, FALSE) != FALSE;
+
         if (g_toggleRequested)
         {
             g_toggleRequested = false;
-            SetGoProActive(!g_active);
+            SetGoProActive(!g_active, player);
         }
 
         if (shv::Invoke<BOOL>(HASH_IS_CONTROL_JUST_PRESSED, 0, INPUT_NEXT_CAMERA))
         {
-            int viewMode = shv::Invoke<BOOL>(HASH_IS_PED_IN_ANY_VEHICLE, player, FALSE)
+            int viewMode = inVehicle
                 ? shv::Invoke<int>(HASH_GET_FOLLOW_VEHICLE_CAM_VIEW_MODE)
                 : shv::Invoke<int>(HASH_GET_FOLLOW_PED_CAM_VIEW_MODE);
 
             if (g_active)
             {
-                SetGoProActive(false);
+                SetGoProActive(false, player);
             }
             else if (viewMode == 4)
             {
-                SetGoProActive(true);
+                SetGoProActive(true, player);
             }
         }
 
         if (g_active)
         {
-            UpdateGoPro(player);
+            UpdateGoPro(player, inVehicle);
         }
 
+        ProcessGore(player, inVehicle);
+        g_wasInVehicle = inVehicle;
         shv::scriptWait(0);
     }
 }

@@ -31,6 +31,7 @@ namespace shv
     using FnNativeInit = void(*)(UINT64);
     using FnNativePush64 = void(*)(UINT64);
     using FnNativeCall = PUINT64(*)();
+    using FnWorldGetAllPeds = int(*)(int*, int);
 
     inline HMODULE GetSHVModule()
     {
@@ -92,6 +93,12 @@ namespace shv
     {
         static auto fn = Resolve<FnNativeCall>("?nativeCall@@YAPEA_KXZ");
         return fn ? fn() : nullptr;
+    }
+
+    inline int worldGetAllPeds(int* arr, int arrSize)
+    {
+        static auto fn = Resolve<FnWorldGetAllPeds>("?worldGetAllPeds@@YAHPEAHH@Z");
+        return fn ? fn(arr, arrSize) : 0;
     }
 
     inline void PushArg(int32_t v) { nativePush64(static_cast<UINT64>(static_cast<uint32_t>(v))); }
