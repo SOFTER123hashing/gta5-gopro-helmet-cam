@@ -2,6 +2,7 @@
 #include "shv_bridge.h"
 #include <cstdlib>
 #include <unordered_set>
+#include <vector>
 
 namespace
 {
@@ -22,6 +23,7 @@ namespace
     constexpr UINT64 HASH_IS_PED_IN_ANY_VEHICLE = 0x997ABD671D25CA0B;
     constexpr UINT64 HASH_GET_VEHICLE_PED_IS_IN = 0x9A9112A0FE9A4713;
     constexpr UINT64 HASH_GET_PED_BONE_INDEX = 0x3F428D08BE5AAE31;
+    constexpr UINT64 HASH_GET_PED_BONE_COORDS = 0x17C07FC640E86B4E;
     constexpr UINT64 HASH_GET_PED_LAST_DAMAGE_BONE = 0xD75960F6BD9EA49C;
     constexpr UINT64 HASH_CLEAR_PED_LAST_DAMAGE_BONE = 0x8EF6B7AC68E2F01B;
     constexpr UINT64 HASH_EXPLODE_PED_HEAD = 0x2D05CED3A38D0F3A;
@@ -44,6 +46,8 @@ namespace
     constexpr UINT64 HASH_DESTROY_CAM = 0x865908C81A2C22E9;
     constexpr UINT64 HASH_SET_CAM_ROT = 0x85973643155D0B07;
     constexpr UINT64 HASH_START_PARTICLE_FX_NON_LOOPED_ON_PED_BONE = 0x0E7E72961BA18619;
+    constexpr UINT64 HASH_ADD_DECAL = 0xB302244A1839BDAD;
+    constexpr UINT64 HASH_GET_GROUND_Z_FOR_3D_COORD = 0xC906A7DAB05C8D2B;
     constexpr UINT64 HASH_ANIMPOSTFX_PLAY = 0x2206BF9A37B7F724;
     constexpr UINT64 HASH_REQUEST_MODEL = 0x963D27A58DF860AC;
     constexpr UINT64 HASH_HAS_MODEL_LOADED = 0x98A4EB5D89A0C952;
@@ -59,17 +63,17 @@ namespace
     {
         float fov = 94.0f;
         float offsetX = 0.0f;
-        float offsetY = 0.12f;
-        float offsetZ = 0.25f;
-        float pitchTilt = -10.0f;
+        float offsetY = 0.10f;
+        float offsetZ = 0.35f;
+        float pitchTilt = -12.0f;
         float nearClip = 0.02f;
         float shakeIntensity = 0.22f;
         int toggleKey = VK_F9;
 
         bool autoHelmet = true;
         bool attachGoProProp = true;
-        float propOffsetX = 0.24f;
-        float propOffsetY = 0.12f;
+        float propOffsetX = 0.30f;
+        float propOffsetY = 0.10f;
         float propOffsetZ = 0.0f;
 
         bool goreEnabled = true;
@@ -77,6 +81,16 @@ namespace
         float bloodBurstScale = 2.8f;
         bool crashFx = true;
         float crashMinSpeed = 12.0f;
+    };
+
+    struct BleedState
+    {
+        Ped ped;
+        int32_t boneId;
+        DWORD bleedUntil;
+        DWORD nextSpurtAt;
+        DWORD nextPoolAt;
+        float poolSize;
     };
 
     Config g_cfg;
@@ -87,6 +101,7 @@ namespace
     bool g_wasInVehicle = false;
     DWORD g_crashCooldownUntil = 0;
     std::unordered_set<Ped> g_goredPeds;
+    std::vector<BleedState> g_bleeders;
 
     float ReadIniFloat(const char* path, const char* section, const char* key, float defaultVal)
     {
@@ -102,17 +117,17 @@ namespace
 
         g_cfg.fov = ReadIniFloat(iniPath, "GoPro", "FOV", 94.0f);
         g_cfg.offsetX = ReadIniFloat(iniPath, "GoPro", "OffsetX", 0.0f);
-        g_cfg.offsetY = ReadIniFloat(iniPath, "GoPro", "OffsetY", 0.12f);
-        g_cfg.offsetZ = ReadIniFloat(iniPath, "GoPro", "OffsetZ", 0.25f);
-        g_cfg.pitchTilt = ReadIniFloat(iniPath, "GoPro", "PitchTilt", -10.0f);
+        g_cfg.offsetY = ReadIniFloat(iniPath, "GoPro", "OffsetY", 0.10f);
+        g_cfg.offsetZ = ReadIniFloat(iniPath, "GoPro", "OffsetZ", 0.35f);
+        g_cfg.pitchTilt = ReadIniFloat(iniPath, "GoPro", "PitchTilt", -12.0f);
         g_cfg.nearClip = ReadIniFloat(iniPath, "GoPro", "NearClip", 0.02f);
         g_cfg.shakeIntensity = ReadIniFloat(iniPath, "GoPro", "ShakeIntensity", 0.22f);
         g_cfg.toggleKey = GetPrivateProfileIntA("GoPro", "ToggleKey", VK_F9, iniPath);
 
         g_cfg.autoHelmet = GetPrivateProfileIntA("HelmetAndMount", "AutoHelmet", 1, iniPath) != 0;
         g_cfg.attachGoProProp = GetPrivateProfileIntA("HelmetAndMount", "AttachGoProProp", 1, iniPath) != 0;
-        g_cfg.propOffsetX = ReadIniFloat(iniPath, "HelmetAndMount", "PropOffsetX", 0.24f);
-        g_cfg.propOffsetY = ReadIniFloat(iniPath, "HelmetAndMount", "PropOffsetY", 0.12f);
+        g_cfg.propOffsetX = ReadIniFloat(iniPath, "HelmetAndMount", "PropOffsetX", 0.30f);
+        g_cfg.propOffsetY = ReadIniFloat(iniPath, "HelmetAndMount", "PropOffsetY", 0.10f);
         g_cfg.propOffsetZ = ReadIniFloat(iniPath, "HelmetAndMount", "PropOffsetZ", 0.0f);
 
         g_cfg.goreEnabled = GetPrivateProfileIntA("Gore", "Enabled", 1, iniPath) != 0;
@@ -298,7 +313,83 @@ namespace
                 {
                     shv::Invoke<void>(HASH_EXPLODE_PED_HEAD, p, WEAPON_PUMPSHOTGUN);
                 }
+
+                DWORD now = GetTickCount();
+                bool found = false;
+                for (auto& b : g_bleeders)
+                {
+                    if (b.ped == p)
+                    {
+                        b.boneId = targetBone;
+                        b.bleedUntil = now + 6500;
+                        found = true;
+                        break;
+                    }
+                }
+                if (!found && g_bleeders.size() < 32)
+                {
+                    g_bleeders.push_back({ p, targetBone, now + 6500, now, now, 0.7f });
+                }
             }
+        }
+
+        // 1b. Active arterial bleeding: upward spray + expanding floor blood pools
+        DWORD now = GetTickCount();
+        for (size_t i = 0; i < g_bleeders.size(); )
+        {
+            auto& b = g_bleeders[i];
+            if (now >= b.bleedUntil || !shv::Invoke<BOOL>(HASH_DOES_ENTITY_EXIST, b.ped))
+            {
+                g_bleeders.erase(g_bleeders.begin() + i);
+                continue;
+            }
+
+            if (now >= b.nextSpurtAt)
+            {
+                b.nextSpurtAt = now + 220;
+                // -90 deg pitch sprays arterial blood upward
+                shv::Invoke<BOOL>(
+                    HASH_START_PARTICLE_FX_NON_LOOPED_ON_PED_BONE,
+                    "blood_stab", b.ped,
+                    0.0f, 0.0f, 0.0f,
+                    -90.0f, 0.0f, 0.0f,
+                    b.boneId,
+                    g_cfg.bloodBurstScale * 0.75f,
+                    FALSE, FALSE, FALSE
+                );
+                shv::Invoke<BOOL>(
+                    HASH_START_PARTICLE_FX_NON_LOOPED_ON_PED_BONE,
+                    "ent_sht_blood", b.ped,
+                    0.0f, 0.0f, 0.0f,
+                    -90.0f, 0.0f, 0.0f,
+                    b.boneId,
+                    g_cfg.bloodBurstScale * 0.65f,
+                    FALSE, FALSE, FALSE
+                );
+            }
+
+            if (now >= b.nextPoolAt)
+            {
+                b.nextPoolAt = now + 650;
+                SHVVector3 bp = shv::Invoke<SHVVector3>(HASH_GET_PED_BONE_COORDS, b.ped, b.boneId, 0.0f, 0.0f, 0.0f);
+                float groundZ = bp.z;
+                if (shv::Invoke<BOOL>(HASH_GET_GROUND_Z_FOR_3D_COORD, bp.x, bp.y, bp.z + 1.0f, &groundZ, FALSE, FALSE))
+                {
+                    shv::Invoke<int32_t>(
+                        HASH_ADD_DECAL,
+                        1010,
+                        bp.x, bp.y, groundZ + 0.01f,
+                        0.0f, 0.0f, -1.0f,
+                        0.0f, 1.0f, 0.0f,
+                        b.poolSize, b.poolSize,
+                        0.85f, 0.02f, 0.02f, 0.95f,
+                        35.0f, FALSE, FALSE, FALSE
+                    );
+                    if (b.poolSize < 2.2f) b.poolSize += 0.25f;
+                }
+            }
+
+            ++i;
         }
 
         // 2. High-speed crash gore & impact feedback on GoPro
