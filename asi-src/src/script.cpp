@@ -7,6 +7,7 @@ namespace
 {
     constexpr int32_t SKEL_HEAD = 0x796E;
     constexpr int32_t SKEL_NECK = 0x9995;
+    constexpr int32_t SKEL_SPINE3 = 0x60F2;
     constexpr int32_t INPUT_NEXT_CAMERA = 0;
     constexpr uint32_t WEAPON_PUMPSHOTGUN = 0x1D073A89;
     constexpr uint32_t PROP_SPYCAM = 0xF3DF35F9;
@@ -58,22 +59,22 @@ namespace
     {
         float fov = 94.0f;
         float offsetX = 0.0f;
-        float offsetY = 0.14f;
-        float offsetZ = 0.15f;
-        float pitchTilt = -8.0f;
+        float offsetY = 0.12f;
+        float offsetZ = 0.25f;
+        float pitchTilt = -10.0f;
         float nearClip = 0.02f;
         float shakeIntensity = 0.22f;
         int toggleKey = VK_F9;
 
         bool autoHelmet = true;
         bool attachGoProProp = true;
-        float propOffsetX = 0.19f;
-        float propOffsetY = 0.11f;
+        float propOffsetX = 0.24f;
+        float propOffsetY = 0.12f;
         float propOffsetZ = 0.0f;
 
         bool goreEnabled = true;
         bool explodeHeadshots = true;
-        float bloodBurstScale = 2.2f;
+        float bloodBurstScale = 2.8f;
         bool crashFx = true;
         float crashMinSpeed = 12.0f;
     };
@@ -101,22 +102,22 @@ namespace
 
         g_cfg.fov = ReadIniFloat(iniPath, "GoPro", "FOV", 94.0f);
         g_cfg.offsetX = ReadIniFloat(iniPath, "GoPro", "OffsetX", 0.0f);
-        g_cfg.offsetY = ReadIniFloat(iniPath, "GoPro", "OffsetY", 0.14f);
-        g_cfg.offsetZ = ReadIniFloat(iniPath, "GoPro", "OffsetZ", 0.15f);
-        g_cfg.pitchTilt = ReadIniFloat(iniPath, "GoPro", "PitchTilt", -8.0f);
+        g_cfg.offsetY = ReadIniFloat(iniPath, "GoPro", "OffsetY", 0.12f);
+        g_cfg.offsetZ = ReadIniFloat(iniPath, "GoPro", "OffsetZ", 0.25f);
+        g_cfg.pitchTilt = ReadIniFloat(iniPath, "GoPro", "PitchTilt", -10.0f);
         g_cfg.nearClip = ReadIniFloat(iniPath, "GoPro", "NearClip", 0.02f);
         g_cfg.shakeIntensity = ReadIniFloat(iniPath, "GoPro", "ShakeIntensity", 0.22f);
         g_cfg.toggleKey = GetPrivateProfileIntA("GoPro", "ToggleKey", VK_F9, iniPath);
 
         g_cfg.autoHelmet = GetPrivateProfileIntA("HelmetAndMount", "AutoHelmet", 1, iniPath) != 0;
         g_cfg.attachGoProProp = GetPrivateProfileIntA("HelmetAndMount", "AttachGoProProp", 1, iniPath) != 0;
-        g_cfg.propOffsetX = ReadIniFloat(iniPath, "HelmetAndMount", "PropOffsetX", 0.19f);
-        g_cfg.propOffsetY = ReadIniFloat(iniPath, "HelmetAndMount", "PropOffsetY", 0.11f);
+        g_cfg.propOffsetX = ReadIniFloat(iniPath, "HelmetAndMount", "PropOffsetX", 0.24f);
+        g_cfg.propOffsetY = ReadIniFloat(iniPath, "HelmetAndMount", "PropOffsetY", 0.12f);
         g_cfg.propOffsetZ = ReadIniFloat(iniPath, "HelmetAndMount", "PropOffsetZ", 0.0f);
 
         g_cfg.goreEnabled = GetPrivateProfileIntA("Gore", "Enabled", 1, iniPath) != 0;
         g_cfg.explodeHeadshots = GetPrivateProfileIntA("Gore", "ExplodeHeadshots", 1, iniPath) != 0;
-        g_cfg.bloodBurstScale = ReadIniFloat(iniPath, "Gore", "BloodBurstScale", 2.2f);
+        g_cfg.bloodBurstScale = ReadIniFloat(iniPath, "Gore", "BloodBurstScale", 2.8f);
         g_cfg.crashFx = GetPrivateProfileIntA("Gore", "CrashFX", 1, iniPath) != 0;
         g_cfg.crashMinSpeed = ReadIniFloat(iniPath, "Gore", "CrashMinSpeed", 12.0f);
     }
@@ -281,6 +282,15 @@ namespace
                     0.0f, 0.0f, 0.0f,
                     targetBone,
                     g_cfg.bloodBurstScale,
+                    FALSE, FALSE, FALSE
+                );
+                shv::Invoke<BOOL>(
+                    HASH_START_PARTICLE_FX_NON_LOOPED_ON_PED_BONE,
+                    "ent_sht_blood", p,
+                    0.0f, 0.0f, 0.0f,
+                    0.0f, 0.0f, 0.0f,
+                    SKEL_SPINE3,
+                    g_cfg.bloodBurstScale * 0.85f,
                     FALSE, FALSE, FALSE
                 );
 
