@@ -6,7 +6,9 @@
 namespace
 {
     constexpr int32_t SKEL_HEAD = 0x796E;
+    constexpr int32_t SKEL_NECK = 0x9995;
     constexpr int32_t INPUT_NEXT_CAMERA = 0;
+    constexpr uint32_t WEAPON_UNARMED = 0xA2719263;
 
     // Verified GTA V native hashes (ScriptHookV)
     constexpr UINT64 HASH_PLAYER_PED_ID = 0xD80958FC74E988A6;
@@ -18,6 +20,9 @@ namespace
     constexpr UINT64 HASH_IS_PED_IN_ANY_VEHICLE = 0x997ABD671D25CA0B;
     constexpr UINT64 HASH_GET_VEHICLE_PED_IS_IN = 0x9A9112A0FE9A4713;
     constexpr UINT64 HASH_GET_PED_BONE_INDEX = 0x3F428D08BE5AAE31;
+    constexpr UINT64 HASH_GET_PED_LAST_DAMAGE_BONE = 0xD75960F6BD9EA49C;
+    constexpr UINT64 HASH_CLEAR_PED_LAST_DAMAGE_BONE = 0x8EF6B7AC68E2F01B;
+    constexpr UINT64 HASH_EXPLODE_PED_HEAD = 0x2D05CED3A38D0F3A;
     constexpr UINT64 HASH_HAS_PED_BEEN_DAMAGED_BY_WEAPON = 0x2D343D2219CD027A;
     constexpr UINT64 HASH_APPLY_PED_DAMAGE_PACK = 0x46DF918788CB093F;
     constexpr UINT64 HASH_GET_FOLLOW_PED_CAM_VIEW_MODE = 0x8D4D46230B2C353A;
@@ -51,7 +56,8 @@ namespace
         int toggleKey = VK_F9;
 
         bool goreEnabled = true;
-        float bloodBurstScale = 1.8f;
+        bool explodeHeadshots = true;
+        float bloodBurstScale = 2.2f;
         bool crashFx = true;
         float crashMinSpeed = 12.0f;
     };
@@ -86,7 +92,8 @@ namespace
         g_cfg.toggleKey = GetPrivateProfileIntA("GoPro", "ToggleKey", VK_F9, iniPath);
 
         g_cfg.goreEnabled = GetPrivateProfileIntA("Gore", "Enabled", 1, iniPath) != 0;
-        g_cfg.bloodBurstScale = ReadIniFloat(iniPath, "Gore", "BloodBurstScale", 1.8f);
+        g_cfg.explodeHeadshots = GetPrivateProfileIntA("Gore", "ExplodeHeadshots", 1, iniPath) != 0;
+        g_cfg.bloodBurstScale = ReadIniFloat(iniPath, "Gore", "BloodBurstScale", 2.2f);
         g_cfg.crashFx = GetPrivateProfileIntA("Gore", "CrashFX", 1, iniPath) != 0;
         g_cfg.crashMinSpeed = ReadIniFloat(iniPath, "Gore", "CrashMinSpeed", 12.0f);
     }
@@ -170,7 +177,7 @@ namespace
             g_goredPeds.clear();
         }
 
-        // 1. Enhance blood & wound decals on damaged/killed nearby peds
+        // 1. Per-bone blood bursts, heavy wound packs, and head obliteration on nearby peds
         int peds[128]{};
         int count = shv::worldGetAllPeds(peds, 128);
         for (int i = 0; i < count; ++i)
@@ -178,12 +185,21 @@ namespace
             Ped p = peds[i];
             if (p == player || !shv::Invoke<BOOL>(HASH_DOES_ENTITY_EXIST, p)) continue;
 
+            int32_t hitBone = 0;
+            bool hasHitBone = shv::Invoke<BOOL>(HASH_GET_PED_LAST_DAMAGE_BONE, p, &hitBone) != FALSE;
             bool isDead = shv::Invoke<BOOL>(HASH_IS_ENTITY_DEAD, p, FALSE) != FALSE;
             bool weaponHit = shv::Invoke<BOOL>(HASH_HAS_PED_BEEN_DAMAGED_BY_WEAPON, p, 0, 2) != FALSE;
 
-            if ((isDead || weaponHit) && g_goredPeds.find(p) == g_goredPeds.end())
+            if (hasHitBone || ((isDead || weaponHit) && g_goredPeds.find(p) == g_goredPeds.end()))
             {
+                int32_t targetBone = hasHitBone ? hitBone : SKEL_HEAD;
+                if (hasHitBone)
+                {
+                    shv::Invoke<void>(HASH_CLEAR_PED_LAST_DAMAGE_BONE, p);
+                }
                 g_goredPeds.insert(p);
+
+                shv::Invoke<void>(HASH_APPLY_PED_DAMAGE_PACK, p, "Explosion_Large", 100.0f, 1.0f);
                 shv::Invoke<void>(HASH_APPLY_PED_DAMAGE_PACK, p, "BigHitByVehicle", 100.0f, 1.0f);
                 shv::Invoke<void>(HASH_APPLY_PED_DAMAGE_PACK, p, "SCR_Torture", 100.0f, 1.0f);
                 shv::Invoke<BOOL>(
@@ -191,10 +207,15 @@ namespace
                     "blood_stab", p,
                     0.0f, 0.0f, 0.0f,
                     0.0f, 0.0f, 0.0f,
-                    SKEL_HEAD,
+                    targetBone,
                     g_cfg.bloodBurstScale,
                     FALSE, FALSE, FALSE
                 );
+
+                if (g_cfg.explodeHeadshots && isDead && (targetBone == SKEL_HEAD || targetBone == SKEL_NECK))
+                {
+                    shv::Invoke<void>(HASH_EXPLODE_PED_HEAD, p, WEAPON_UNARMED);
+                }
             }
         }
 

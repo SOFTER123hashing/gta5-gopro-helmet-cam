@@ -102,6 +102,7 @@ namespace shv
     }
 
     inline void PushArg(int32_t v) { nativePush64(static_cast<UINT64>(static_cast<uint32_t>(v))); }
+    inline void PushArg(int32_t* v) { nativePush64(reinterpret_cast<UINT64>(v)); }
     inline void PushArg(uint32_t v) { nativePush64(static_cast<UINT64>(v)); }
     inline void PushArg(float v) { UINT64 u = 0; *reinterpret_cast<float*>(&u) = v; nativePush64(u); }
     inline void PushArg(const char* v) { nativePush64(reinterpret_cast<UINT64>(v)); }
